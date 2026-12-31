@@ -276,7 +276,7 @@ pub fn report_source<Output: Write>(report: &TargetReport, output: &mut Output) 
     }
 
     obj!(|obj| {
-        if let Some(title) = &report.specification.title {
+        if let Some(title) = super::legacy_title(&report.specification) {
             kv!(obj, s!("title"), s!(title));
         }
 

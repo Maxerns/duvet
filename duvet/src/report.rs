@@ -28,6 +28,15 @@ pub(crate) mod status;
 
 use stats::Statistics;
 
+// Keep legacy JSON and checked-in CI snapshots stable when an IETF title
+// is available for the v2 specification annotation.
+fn legacy_title(specification: &Specification) -> Option<&str> {
+    match specification.format {
+        crate::specification::Format::Ietf => None,
+        _ => specification.title.as_deref(),
+    }
+}
+
 #[derive(Debug, Parser)]
 pub struct Report {
     #[clap(flatten)]

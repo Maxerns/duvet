@@ -229,7 +229,9 @@ fn parse_specifications(report: &ReportV2) -> crate::Result<BTreeMap<String, Par
                 annotation.format
             ));
         }
-        if specification.title != annotation.title {
+        // Earlier v2 reports never recorded IETF titles.
+        let legacy_ietf = format == Format::Ietf && annotation.title.is_none();
+        if !legacy_ietf && specification.title != annotation.title {
             return Err(duvet_core::error!(
                 "specification '{}' title changed after reparsing: recorded {:?}, parsed {:?}",
                 annotation_id,
@@ -634,7 +636,7 @@ fn build_v1_specifications(
         output.insert(
             parsed_spec.identity.clone(),
             SpecificationV1 {
-                title: parsed_spec.specification.title.clone(),
+                title: super::legacy_title(&parsed_spec.specification).map(str::to_owned),
                 format: parsed_spec.specification.format.to_string(),
                 requirements: all_requirements,
                 sections,
@@ -1809,6 +1811,29 @@ mod tests {
             .sections
             .iter()
             .all(|section| !section.requirements.contains(&requirement_id)));
+    }
+
+    #[test]
+    fn converts_ietf_reports_with_and_without_titles() {
+        let report = base_fixture(
+            "Request for Comments: 9999\n\n   Example\n\nAbstract\n\n   Text\n".to_string(),
+            "rfc9999.txt",
+            Format::Ietf,
+            None,
+        );
+        let (converted, _) = convert(&report, None).unwrap();
+        assert_eq!(converted.specifications["rfc9999.txt"].title, None);
+
+        let mut old = report;
+        let specs = &mut old.annotations.specification;
+        let title = specs.get_mut("spc-1").unwrap().title.take();
+        assert_eq!(title.as_deref(), Some("Example"));
+        assert_eq!(convert(&old, None).unwrap().0, converted);
+
+        let specs = &mut old.annotations.specification;
+        specs.get_mut("spc-1").unwrap().title = Some("Other".into());
+        let err = convert(&old, None).unwrap_err();
+        assert!(format!("{err}").contains("title changed"));
     }
 
     #[test]

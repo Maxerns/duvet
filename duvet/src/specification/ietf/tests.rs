@@ -2,6 +2,93 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::tokenizer::{self, tokens, Token};
+use duvet_core::file::SourceFile;
+
+fn parse_title(contents: &str) -> Option<String> {
+    let file = SourceFile::new("spec.txt", contents).unwrap();
+    super::parse(&file).unwrap().title
+}
+
+#[test]
+fn rfc_title() {
+    let contents = include_str!("../../../../specs/rfc9000.txt");
+    assert_eq!(
+        parse_title(contents).as_deref(),
+        Some("QUIC: A UDP-Based Multiplexed and Secure Transport")
+    );
+}
+
+#[test]
+fn rfc_cover_page_title() {
+    let contents = "\nRFC:  791\n   \n   INTERNET PROTOCOL\n   \n   DARPA INTERNET PROGRAM\n";
+    assert_eq!(parse_title(contents).as_deref(), Some("INTERNET PROTOCOL"));
+    assert_eq!(
+        parse_title("RFC: 760\nIEN: 128\n\n    DOD STANDARD\n"),
+        None
+    );
+}
+
+#[test]
+fn rfc_title_stops_before_unlabelled_prose() {
+    let contents = "Request for Comments: 1023\n\n     Example Title\n\n   This RFC specifies...\n";
+    assert_eq!(parse_title(contents).as_deref(), Some("Example Title"));
+}
+
+#[test]
+fn multiline_rfc_title_after_author_list() {
+    let contents = concat!(
+        "Network Working Group                                         A. Author\n",
+        "Request for Comments: 9999                                      Example\n",
+        "\n",
+        "                                                              B. Author\n",
+        "                                                               May 2026\n",
+        "\n\n",
+        "Author Guidelines for Reliable Multicast Transport (RMT) Building Blocks\n",
+        "                  and Protocol Instantiation Documents\n",
+        "\n",
+        "Status of this Memo\n",
+    );
+    assert_eq!(
+        parse_title(contents).as_deref(),
+        Some("Author Guidelines for Reliable Multicast Transport (RMT) Building Blocks and Protocol Instantiation Documents")
+    );
+}
+
+#[test]
+fn internet_draft_title_excludes_document_name() {
+    let contents = concat!(
+        "Network Working Group                                   A. Author\r\n",
+        "Internet-Draft                                            Example\r\n",
+        "Expires: 1 June 2026\r\n",
+        "\r\n",
+        "                    An Example of a\r\n",
+        "                   Multiline Title\r\n",
+        "                 draft-ietf-example-01\r\n",
+        "\r\n",
+        "Abstract\r\n",
+    );
+    assert_eq!(
+        parse_title(contents).as_deref(),
+        Some("An Example of a Multiline Title")
+    );
+}
+
+#[test]
+fn missing_title_does_not_use_body_text() {
+    assert_eq!(parse_title("1. Introduction\n\n   Example text\n"), None);
+    assert_eq!(
+        parse_title("Request for Comments: 9999\n\nAbstract\n\n   Example text\n"),
+        None
+    );
+    assert_eq!(
+        parse_title("Internet-Draft\n\n   draft-ietf-example-01\n\nAbstract\n"),
+        None
+    );
+    assert_eq!(
+        parse_title("Request for Comments: 9999\n\n\x0c\nRFC 9999  Header\n"),
+        None
+    );
+}
 
 const HIGHEST_KNOWN_ID: usize = 9663;
 

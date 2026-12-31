@@ -33,7 +33,7 @@ pub fn parse(contents: &SourceFile) -> Result<Specification> {
         .collect();
 
     Ok(Specification {
-        title: None,
+        title: tokenizer::document_title(contents),
         sections,
         format: Format::Ietf,
     })

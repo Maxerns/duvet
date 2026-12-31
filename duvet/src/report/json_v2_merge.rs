@@ -272,12 +272,9 @@ fn merge_annotations(
 }
 
 /// `spc-` IDs hash `(source_id, start, end)`, so `source` equality is
-/// implied by ID equality. `title` and `format` aren't hashed — they
-/// reflect parser metadata that can legitimately differ (and that we treat
-/// as semantically load-bearing, hence hard errors on mismatch). `url` is
-/// also out-of-hash structural, but uses Some-beats-None semantics so a
-/// path-backed input can merge cleanly with a URL-backed input for the
-/// same content; a `Some/Some` mismatch is still a hard error.
+/// implied by ID equality. Formats and recorded titles must agree. Older
+/// reports omitted IETF titles, so keep the title if only one supplies it.
+/// Likewise, a URL may be missing from a path-backed specification.
 fn merge_specification(
     out: &mut BTreeMap<String, SpecificationAnnotation>,
     id: String,
@@ -286,16 +283,18 @@ fn merge_specification(
 ) -> crate::Result {
     match out.get_mut(&id) {
         Some(existing) => {
-            if existing.title != anno.title {
-                return Err(duvet_core::error!(
-                    "input #{} has specification annotation '{}' with title {:?} conflicting with previously seen {:?}",
-                    idx, id, anno.title, existing.title
-                ));
-            }
             if existing.format != anno.format {
                 return Err(duvet_core::error!(
                     "input #{} has specification annotation '{}' with format '{}' conflicting with previously seen '{}'",
                     idx, id, anno.format, existing.format
+                ));
+            }
+            if existing.format == "ietf" && (existing.title.is_none() || anno.title.is_none()) {
+                existing.title = existing.title.take().or(anno.title);
+            } else if existing.title != anno.title {
+                return Err(duvet_core::error!(
+                    "input #{} has specification annotation '{}' with title {:?} conflicting with previously seen {:?}",
+                    idx, id, anno.title, existing.title
                 ));
             }
             if existing.source != anno.source {
@@ -838,6 +837,28 @@ mod tests {
             format: "ietf".to_string(),
             url: url.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn merge_ietf_titles_with_older_reports() {
+        let report = |title: Option<&str>| {
+            let mut report = empty();
+            let mut spec = spec_with_url(None);
+            spec.title = title.map(str::to_owned);
+            report
+                .annotations
+                .specification
+                .insert("spc-1".into(), spec);
+            report
+        };
+        let current = report(Some("Example"));
+        let old = report(None);
+        assert_eq!(
+            merge_reports(vec![old.clone(), current.clone()]).unwrap(),
+            current
+        );
+        assert_eq!(merge_reports(vec![current.clone(), old]).unwrap(), current);
+        assert!(merge_reports(vec![current, report(Some("Other"))]).is_err());
     }
 
     #[test]

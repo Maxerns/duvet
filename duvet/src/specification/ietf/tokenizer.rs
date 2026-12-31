@@ -108,6 +108,49 @@ impl fmt::Debug for Token {
     }
 }
 
+/// Read the title from the first page without changing the section tokens or offsets.
+pub(super) fn document_title(contents: &str) -> Option<String> {
+    let mut lines = contents
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .take_while(|line| !line.contains('\x0c'))
+        .skip_while(|line| line.trim().is_empty());
+
+    // Auto detection also sends arbitrary plain text to the IETF parser.
+    let marker = regex!(r"(?i)^(Request for Comments?:\s*\d+\b|Internet-Draft\b)");
+    let mut header = lines
+        .by_ref()
+        .take_while(|line| !line.trim().is_empty())
+        .peekable();
+    let first = header.next()?;
+    // Older cover pages such as RFC 791 have just the RFC number.
+    let cover = regex!(r"^RFC:\s*\d+\s*$").is_match(first) && header.peek().is_none();
+    let mut recognised = cover || marker.is_match(first);
+    for line in header {
+        recognised |= marker.is_match(line);
+    }
+    if !recognised {
+        return None;
+    }
+
+    // The author column can continue after a blank line. A centred title
+    // starts in the left half of the 72-column page, even if it fills a line.
+    let metadata = regex!(r"^( {36}|Obsoletes:|Updates:)");
+    let draft_name = regex!(r"(?i)^<?draft-\S+$");
+    let title: Vec<_> = lines
+        .skip_while(|line| line.trim().is_empty() || metadata.is_match(line))
+        .map(str::trim)
+        .take_while(|line| {
+            !line.is_empty()
+                && !line.eq_ignore_ascii_case("Abstract")
+                && !line.eq_ignore_ascii_case("Status of This Memo")
+                && !line.starts_with("1. ")
+                && !draft_name.is_match(line)
+        })
+        .collect();
+    (!title.is_empty()).then(|| title.join(" "))
+}
+
 pub fn tokens(contents: &SourceFile) -> impl Iterator<Item = Token> + '_ {
     let tokens = lines(contents);
     let tokens = page_breaks(tokens);

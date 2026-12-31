@@ -107,7 +107,7 @@ pub fn report_target<Output: Write>(
                     };
 
                     if !core::mem::replace(&mut has_emitted_title, true) {
-                        if let Some(title) = report.specification.title.as_ref() {
+                        if let Some(title) = super::legacy_title(&report.specification) {
                             writeln!(output, "SPECIFICATION: [{title}]({})", target.path)?;
                         } else {
                             writeln!(output, "SPECIFICATION: {}", target.path)?;
